@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <data noupdate="1">
+        <record id="sequence_library_loan" model="ir.sequence">
+            <field name="name">Видачі бібліотеки</field>
+            <field name="code">library.loan</field>
+            <field name="prefix">LOAN/</field>
+            <field name="padding">4</field>
+            <field name="company_id" eval="False"/>
+        </record>
+        <record id="sequence_library_copy" model="ir.sequence">
+            <field name="name">Примірники бібліотеки</field>
+            <field name="code">library.copy</field>
+            <field name="prefix">COPY/</field>
+            <field name="padding">4</field>
+            <field name="company_id" eval="False"/>
+        </record>
+    </data>
+</odoo>

@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="report_library_members">
+        <t t-call="web.html_container">
+            <t t-call="web.external_layout">
+                <div class="page">
+                    <h2>Користувачі бібліотеки</h2>
+                    <table class="table table-sm">
+                        <thead>
+                            <tr>
+                                <th>Читач</th>
+                                <th>Номер читацького квитка</th>
+                                <th>Активні видачі</th>
+                                <th>Нараховані штрафи (грн)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <t t-foreach="docs" t-as="member">
+                                <tr>
+                                    <td><span t-esc="member.name"/></td>
+                                    <td><span t-esc="member.membership_number"/></td>
+                                    <td><span t-esc="member.active_loan_count"/></td>
+                                    <td><span t-esc="member.total_fines"/></td>
+                                </tr>
+                            </t>
+                        </tbody>
+                    </table>
+                </div>
+            </t>
+        </t>
+    </template>
+    <record id="action_report_library_members" model="ir.actions.report">
+        <field name="name">Користувачі бібліотеки</field>
+        <field name="model">library.member</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">library_rental.report_library_members</field>
+        <field name="report_file">library_rental.report_library_members</field>
+        <field name="binding_model_id" ref="model_library_member"/>
+        <field name="binding_type">report</field>
+        <field name="group_ids" eval="[(4, ref('library_rental.group_library_librarian'))]"/>
+    </record>
+
+    <template id="report_library_catalog">
+        <t t-call="web.html_container">
+            <t t-call="web.external_layout">
+                <div class="page">
+                    <h2>Книги в каталозі</h2>
+                    <table class="table table-sm">
+                        <thead>
+                            <tr>
+                                <th>Назва</th>
+                                <th>Автор</th>
+                                <th>Рік видання</th>
+                                <th>Усього примірників</th>
+                                <th>Доступні</th>
+                                <th>Видані</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <t t-foreach="docs" t-as="book">
+                                <tr>
+                                    <td><span t-esc="book.name"/></td>
+                                    <td><span t-esc="book.author or ''"/></td>
+                                    <td><span t-esc="book.publish_year or ''"/></td>
+                                    <td><span t-esc="book.copy_count"/></td>
+                                    <td><span t-esc="book.available_copy_count"/></td>
+                                    <td><span t-esc="book.issued_copy_count"/></td>
+                                </tr>
+                            </t>
+                        </tbody>
+                    </table>
+                </div>
+            </t>
+        </t>
+    </template>
+    <record id="action_report_library_catalog" model="ir.actions.report">
+        <field name="name">Книги в каталозі</field>
+        <field name="model">library.book</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">library_rental.report_library_catalog</field>
+        <field name="report_file">library_rental.report_library_catalog</field>
+        <field name="binding_model_id" ref="model_library_book"/>
+        <field name="binding_type">report</field>
+        <field name="group_ids" eval="[(4, ref('library_rental.group_library_librarian'))]"/>
+    </record>
+
+    <template id="report_library_issued_books">
+        <t t-call="web.html_container">
+            <t t-call="web.external_layout">
+                <div class="page">
+                    <h2>Видані книги</h2>
+                    <table class="table table-sm">
+                        <thead>
+                            <tr>
+                                <th>Читач</th>
+                                <th>Книга</th>
+                                <th>Примірник</th>
+                                <th>Дата видачі</th>
+                                <th>Термін повернення</th>
+                                <th>Статус</th>
+                                <th>Штраф (грн)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <t t-foreach="docs" t-as="loan">
+                                <tr>
+                                    <td><span t-esc="loan.member_id.name"/></td>
+                                    <td><span t-esc="loan.copy_id.book_id.name"/></td>
+                                    <td><span t-esc="loan.copy_id.inventory_number or loan.copy_id.display_name"/></td>
+                                    <td><span t-field="loan.loan_date"/></td>
+                                    <td><span t-field="loan.due_date"/></td>
+                                    <td>
+                                        <span t-if="loan.display_status == 'active'">Активна</span>
+                                        <span t-elif="loan.display_status == 'overdue'">Прострочена</span>
+                                        <span t-else="">Повернена</span>
+                                    </td>
+                                    <td><span t-esc="loan.fine_amount"/></td>
+                                </tr>
+                            </t>
+                        </tbody>
+                    </table>
+                </div>
+            </t>
+        </t>
+    </template>
+    <record id="action_report_library_issued_books" model="ir.actions.report">
+        <field name="name">Видані книги</field>
+        <field name="model">library.loan</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">library_rental.report_library_issued_books</field>
+        <field name="report_file">library_rental.report_library_issued_books</field>
+        <field name="binding_model_id" ref="model_library_loan"/>
+        <field name="binding_type">report</field>
+        <field name="group_ids" eval="[(4, ref('library_rental.group_library_librarian'))]"/>
+    </record>
+</odoo>
