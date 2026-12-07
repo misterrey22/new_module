@@ -4,12 +4,28 @@
         <field name="name">library.return.wizard.form</field>
         <field name="model">library.return.wizard</field>
         <field name="arch" type="xml">
-            <form string="Оформити повернення">
+            <form string="Повернення примірників">
                 <sheet>
                     <group>
-                        <field name="loan_id" readonly="1"/>
+                        <field name="mode"/>
+                        <field name="loan_id"
+                               invisible="mode != 'single'"
+                               required="mode == 'single'"
+                               domain="[('state', '=', 'active')]"/>
+                        <field name="loan_ids"
+                               widget="many2many_tags"
+                               invisible="mode != 'multiple'"
+                               required="mode == 'multiple'"
+                               domain="[('state', '=', 'active')]"/>
+                        <field name="member_id"
+                               invisible="mode != 'member'"
+                               required="mode == 'member'"/>
                         <field name="condition_on_return"/>
                         <field name="notes"/>
+                    </group>
+                    <group string="Підсумок" col="2">
+                        <field name="overdue_days" readonly="1"/>
+                        <field name="total_fine" readonly="1"/>
                     </group>
                 </sheet>
                 <footer>
@@ -26,9 +42,12 @@
     </record>
 
     <record id="action_library_return_wizard" model="ir.actions.act_window">
-        <field name="name">Оформити повернення</field>
+        <field name="name">Повернути примірники</field>
         <field name="res_model">library.return.wizard</field>
         <field name="view_mode">form</field>
+        <field name="view_id" ref="view_library_return_wizard_form"/>
         <field name="target">new</field>
+        <field name="binding_model_id" ref="model_library_loan"/>
+        <field name="binding_view_types">list</field>
     </record>
 </odoo>

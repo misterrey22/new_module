@@ -1,7 +1,7 @@
 from datetime import date, timedelta
 
 from odoo import fields
-from odoo.exceptions import ValidationError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests.common import TransactionCase
 
 from ..models.loan import LOAN_PERIOD_DAYS, FINE_PER_DAY
@@ -143,6 +143,149 @@ class TestLibraryLoanLogic(TransactionCase):
             loan.due_date,
             today + timedelta(days=LOAN_PERIOD_DAYS),
         )
+
+    def test_bulk_issue_creates_loans_and_updates_copy_status(self):
+        copies = self.env["library.copy"].create(
+            [
+                {"book_id": self.book.id, "inventory_number": "BULK-001"},
+                {"book_id": self.book.id, "inventory_number": "BULK-002"},
+            ]
+        )
+        today = fields.Date.context_today(self.env["library.loan"])
+        wizard = self.env["library.issue.wizard"].create(
+            {
+                "member_id": self.member.id,
+                "loan_date": today,
+                "due_date": today + timedelta(days=10),
+                "copy_ids": [(6, 0, copies.ids)],
+            }
+        )
+
+        wizard.action_confirm()
+
+        loans = self.env["library.loan"].search(
+            [("copy_id", "in", copies.ids), ("state", "=", "active")]
+        )
+        self.assertEqual(len(loans), 2)
+        self.assertEqual(set(copies.mapped("status")), {"issued"})
+        self.assertEqual(set(loans.mapped("due_date")), {today + timedelta(days=10)})
+
+        with self.assertRaises(UserError):
+            wizard.action_confirm()
+
+    def test_partial_return_applies_current_rate_and_releases_only_selected_copy(self):
+        second_copy = self.env["library.copy"].create(
+            {"book_id": self.book.id, "inventory_number": "RETURN-002"}
+        )
+        today = fields.Date.context_today(self.env["library.loan"])
+        loan_date = today - timedelta(days=LOAN_PERIOD_DAYS + 6)
+        loans = self.env["library.loan"].create(
+            [
+                {
+                    "copy_id": self.copy.id,
+                    "member_id": self.member.id,
+                    "loan_date": loan_date,
+                },
+                {
+                    "copy_id": second_copy.id,
+                    "member_id": self.member.id,
+                    "loan_date": loan_date,
+                },
+            ]
+        )
+        self.env["ir.config_parameter"].sudo().set_param(
+            "library_rental.fine_per_day", "2.5"
+        )
+        wizard = self.env["library.return.wizard"].create(
+            {
+                "mode": "multiple",
+                "loan_ids": [(6, 0, [loans[0].id])],
+                "condition_on_return": "good",
+            }
+        )
+
+        wizard.action_confirm()
+
+        self.assertEqual(loans[0].state, "returned")
+        self.assertEqual(loans[0].return_date, today)
+        self.assertEqual(loans[0].fine_amount, 15.0)
+        self.assertEqual(loans[0].fine_rate, 2.5)
+        self.assertEqual(loans[0].copy_id.status, "available")
+        self.assertEqual(loans[1].state, "active")
+        self.assertEqual(loans[1].copy_id.status, "issued")
+
+    def test_member_return_mode_returns_all_and_only_that_members_active_loans(self):
+        copies = self.env["library.copy"].create(
+            [
+                {"book_id": self.book.id, "inventory_number": "MEMBER-001"},
+                {"book_id": self.book.id, "inventory_number": "MEMBER-002"},
+                {"book_id": self.book.id, "inventory_number": "MEMBER-003"},
+            ]
+        )
+        other_member = self.env["library.member"].create(
+            {"name": "Other Reader", "membership_number": "TEST-M-002"}
+        )
+        loans = self.env["library.loan"].create(
+            [
+                {
+                    "copy_id": copies[0].id,
+                    "member_id": self.member.id,
+                },
+                {
+                    "copy_id": copies[1].id,
+                    "member_id": self.member.id,
+                },
+                {
+                    "copy_id": copies[2].id,
+                    "member_id": other_member.id,
+                },
+            ]
+        )
+        wizard = self.env["library.return.wizard"].create(
+            {
+                "mode": "member",
+                "member_id": self.member.id,
+            }
+        )
+
+        wizard.action_confirm()
+
+        self.assertEqual(loans[0].state, "returned")
+        self.assertEqual(loans[1].state, "returned")
+        self.assertEqual(loans[2].state, "active")
+
+    def test_book_and_copy_year_validation(self):
+        current_year = fields.Date.today().year
+        with self.assertRaises(ValidationError):
+            self.env["library.book"].create(
+                {"name": "Future Book", "publish_year": current_year + 1}
+            )
+
+        self.book.publish_year = current_year - 10
+        with self.assertRaises(ValidationError):
+            self.env["library.copy"].create(
+                {
+                    "book_id": self.book.id,
+                    "inventory_number": "OLD-COPY",
+                    "publication_year": current_year - 11,
+                }
+            )
+
+    def test_library_report_templates_render_with_model_fields(self):
+        loan = self._create_loan()
+        reports = (
+            ("library_rental.report_library_members", self.member),
+            ("library_rental.report_library_catalog", self.book),
+            ("library_rental.report_library_issued_books", loan),
+        )
+
+        for report_name, record in reports:
+            with self.subTest(report=report_name):
+                rendered, report_type = self.env[
+                    "ir.actions.report"
+                ]._render_qweb_html(report_name, record.ids)
+                self.assertEqual(report_type, "html")
+                self.assertTrue(rendered)
 
     def test_changing_loan_date_recomputes_existing_fine(self):
         loan = self._create_loan(
@@ -300,6 +443,52 @@ class TestLibraryLoanLogic(TransactionCase):
         self.assertEqual(loan.state, "active")
         self.assertEqual(loan.display_status, "overdue")
         self.assertTrue(loan.is_overdue)
+
+    def test_is_overdue_search_finds_active_overdue_and_late_returns(self):
+        today = fields.Date.context_today(self.env["library.loan"])
+        overdue_loan = self._create_loan(
+            loan_date=today - timedelta(days=LOAN_PERIOD_DAYS + 2)
+        )
+        returned_late_loan = self._create_loan(
+            copy_id=self.env["library.copy"].create(
+                {"book_id": self.book.id, "inventory_number": "LATE-RETURN"}
+            ).id,
+            loan_date=today - timedelta(days=LOAN_PERIOD_DAYS + 3),
+            return_date=today,
+        )
+        current_loan = self._create_loan(
+            copy_id=self.env["library.copy"].create(
+                {"book_id": self.book.id, "inventory_number": "CURRENT-LOAN"}
+            ).id,
+            loan_date=today,
+        )
+
+        overdue_loans = self.env["library.loan"].search(
+            [
+                (
+                    "id",
+                    "in",
+                    [overdue_loan.id, returned_late_loan.id, current_loan.id],
+                ),
+                ("is_overdue", "=", True),
+            ]
+        )
+        not_overdue_loans = self.env["library.loan"].search(
+            [
+                (
+                    "id",
+                    "in",
+                    [overdue_loan.id, returned_late_loan.id, current_loan.id],
+                ),
+                ("is_overdue", "=", False),
+            ]
+        )
+
+        self.assertEqual(
+            set(overdue_loans.ids),
+            {overdue_loan.id, returned_late_loan.id},
+        )
+        self.assertEqual(not_overdue_loans.ids, [current_loan.id])
 
     def test_display_status_returned_when_returned_by_due_date(self):
         old_loan_date = fields.Date.today() - timedelta(days=LOAN_PERIOD_DAYS)

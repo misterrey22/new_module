@@ -1,34 +1,114 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
-    <record id="view_library_book_list" model="ir.ui.view">
-        <field name="name">library.book.list</field>
+    <record id="view_library_book_search" model="ir.ui.view">
+        <field name="name">library.book.search</field>
         <field name="model">library.book</field>
         <field name="arch" type="xml">
-            <list string="Books">
+            <search string="Книги">
                 <field name="name"/>
                 <field name="author"/>
                 <field name="isbn"/>
                 <field name="publish_year"/>
+                <filter name="has_available_copies"
+                        string="Є доступні примірники"
+                        domain="[('available_copy_count', '&gt;', 0)]"/>
+                <group>
+                    <filter name="group_author"
+                            string="Автором"
+                            context="{'group_by': 'author'}"/>
+                    <filter name="group_publish_year"
+                            string="Роком видання"
+                            context="{'group_by': 'publish_year'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_library_book_list" model="ir.ui.view">
+        <field name="name">library.book.list</field>
+        <field name="model">library.book</field>
+        <field name="arch" type="xml">
+            <list string="Книги">
+                <field name="name"/>
+                <field name="author"/>
+                <field name="isbn"/>
+                <field name="publish_year" options="{'format': false}"/>
+                <field name="copy_count"/>
+                <field name="available_copy_count"/>
+                <field name="issued_copy_count"/>
             </list>
         </field>
     </record>
+
+    <record id="view_library_book_kanban" model="ir.ui.view">
+        <field name="name">library.book.kanban</field>
+        <field name="model">library.book</field>
+        <field name="arch" type="xml">
+            <kanban>
+                <field name="name"/>
+                <field name="author"/>
+                <field name="publish_year"/>
+                <field name="image_1920"/>
+                <field name="available_copy_count"/>
+                <field name="copy_count"/>
+                <templates>
+                    <t t-name="card">
+                        <div class="d-flex gap-2">
+                            <div class="o_kanban_image">
+                                <t t-if="record.image_1920.raw_value">
+                                    <field name="image_1920"
+                                           widget="image"
+                                           options="{'size': [128, 128]}"
+                                           class="oe_kanban_image"/>
+                                </t>
+                                <t t-else="">
+                                    <div class="o_kanban_image_fill d-flex align-items-center justify-content-center"
+                                         title="Обкладинку не завантажено">
+                                        <i class="fa fa-book fa-2x text-muted"/>
+                                    </div>
+                                </t>
+                            </div>
+                            <div class="oe_kanban_details">
+                                <strong><field name="name"/></strong>
+                                <div><field name="author"/></div>
+                                <div>Рік видання: <field name="publish_year"/></div>
+                                <div>Примірників: <field name="copy_count"/></div>
+                                <div>Доступно: <field name="available_copy_count"/></div>
+                            </div>
+                        </div>
+                    </t>
+                </templates>
+            </kanban>
+        </field>
+    </record>
+
     <record id="view_library_book_form" model="ir.ui.view">
         <field name="name">library.book.form</field>
         <field name="model">library.book</field>
         <field name="arch" type="xml">
-            <form string="Book">
+            <form string="Книга">
                 <sheet>
+                    <field name="image_1920"
+                           widget="image"
+                           class="oe_avatar"
+                           options="{'size': [128, 128]}"/>
                     <group>
                         <field name="name"/>
                         <field name="author"/>
                         <field name="isbn"/>
-                        <field name="publish_year"/>
+                        <field name="publish_year" options="{'format': false}"/>
+                        <field name="copy_count" readonly="1"/>
+                        <field name="available_copy_count" readonly="1"/>
+                        <field name="issued_copy_count" readonly="1"/>
                     </group>
                     <notebook>
-                        <page string="Copies">
+                        <page string="Примірники">
                             <field name="copy_ids">
                                 <list editable="bottom">
                                     <field name="inventory_number"/>
+                                    <field name="publication_year"
+                                           options="{'format': false}"/>
+                                    <field name="status" readonly="1"/>
                                     <field name="condition"/>
                                 </list>
                             </field>
@@ -38,20 +118,53 @@
             </form>
         </field>
     </record>
+
     <record id="action_library_book" model="ir.actions.act_window">
-        <field name="name">Books</field>
+        <field name="name">Книги</field>
         <field name="res_model">library.book</field>
-        <field name="view_mode">list,form</field>
+        <field name="view_mode">kanban,list,form</field>
+        <field name="search_view_id" ref="view_library_book_search"/>
+    </record>
+
+    <record id="view_library_copy_search" model="ir.ui.view">
+        <field name="name">library.copy.search</field>
+        <field name="model">library.copy</field>
+        <field name="arch" type="xml">
+            <search string="Примірники">
+                <field name="inventory_number"/>
+                <field name="book_id"/>
+                <field name="publication_year"/>
+                <filter name="available"
+                        string="Доступні"
+                        domain="[('status', '=', 'available')]"/>
+                <filter name="issued"
+                        string="Видані"
+                        domain="[('status', '=', 'issued')]"/>
+                <group>
+                    <filter name="group_book"
+                            string="Книгою"
+                            context="{'group_by': 'book_id'}"/>
+                    <filter name="group_publication_year"
+                            string="Роком публікації"
+                            context="{'group_by': 'publication_year'}"/>
+                    <filter name="group_status"
+                            string="Статусом"
+                            context="{'group_by': 'status'}"/>
+                </group>
+            </search>
+        </field>
     </record>
 
     <record id="view_library_copy_list" model="ir.ui.view">
         <field name="name">library.copy.list</field>
         <field name="model">library.copy</field>
         <field name="arch" type="xml">
-            <list string="Copies">
+            <list string="Примірники">
                 <field name="inventory_number"/>
                 <field name="book_id"/>
+                <field name="publication_year" options="{'format': false}"/>
                 <field name="condition"/>
+                <field name="status"/>
             </list>
         </field>
     </record>
@@ -59,31 +172,36 @@
         <field name="name">library.copy.form</field>
         <field name="model">library.copy</field>
         <field name="arch" type="xml">
-            <form string="Copy">
+            <form string="Примірник">
                 <sheet>
                     <group>
                         <field name="inventory_number"/>
                         <field name="book_id"/>
+                        <field name="publication_year" options="{'format': false}"/>
                         <field name="condition"/>
+                        <field name="status" readonly="1"/>
                     </group>
                 </sheet>
             </form>
         </field>
     </record>
     <record id="action_library_copy" model="ir.actions.act_window">
-        <field name="name">Copies</field>
+        <field name="name">Примірники</field>
         <field name="res_model">library.copy</field>
         <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_library_copy_search"/>
     </record>
 
     <record id="view_library_member_list" model="ir.ui.view">
         <field name="name">library.member.list</field>
         <field name="model">library.member</field>
         <field name="arch" type="xml">
-            <list string="Members">
+            <list string="Читачі">
                 <field name="name"/>
                 <field name="membership_number"/>
                 <field name="user_id"/>
+                <field name="active_loan_count"/>
+                <field name="total_fines"/>
             </list>
         </field>
     </record>
@@ -91,28 +209,75 @@
         <field name="name">library.member.form</field>
         <field name="model">library.member</field>
         <field name="arch" type="xml">
-            <form string="Member">
+            <form string="Читач">
+                <header>
+                    <button name="%(action_library_return_wizard)d"
+                            type="action"
+                            string="Повернути всі активні примірники"
+                            context="{'default_mode': 'member', 'default_member_id': id}"
+                            groups="library_rental.group_library_librarian"/>
+                </header>
                 <sheet>
                     <group>
                         <field name="name"/>
                         <field name="membership_number"/>
                         <field name="user_id"/>
+                        <field name="active_loan_count" readonly="1"/>
+                        <field name="total_fines" readonly="1"/>
                     </group>
+                    <notebook>
+                        <page string="Історія видач">
+                            <field name="loan_ids" readonly="1">
+                                <list>
+                                    <field name="copy_id"/>
+                                    <field name="loan_date"/>
+                                    <field name="due_date"/>
+                                    <field name="return_date"/>
+                                    <field name="display_status"/>
+                                    <field name="fine_amount"/>
+                                </list>
+                            </field>
+                        </page>
+                    </notebook>
                 </sheet>
             </form>
         </field>
     </record>
     <record id="action_library_member" model="ir.actions.act_window">
-        <field name="name">Members</field>
+        <field name="name">Читачі</field>
         <field name="res_model">library.member</field>
         <field name="view_mode">list,form</field>
     </record>
 
+    <record id="view_library_loan_search" model="ir.ui.view">
+        <field name="name">library.loan.search</field>
+        <field name="model">library.loan</field>
+        <field name="arch" type="xml">
+            <search string="Видачі">
+                <field name="member_id"/>
+                <field name="copy_id"/>
+                <filter name="active" string="Активні" domain="[('state', '=', 'active')]"/>
+                <filter name="returned" string="Повернені" domain="[('state', '=', 'returned')]"/>
+                <filter name="overdue" string="Прострочені" domain="[('is_overdue', '=', True)]"/>
+                <group>
+                    <filter name="group_member"
+                            string="Читачем"
+                            context="{'group_by': 'member_id'}"/>
+                    <filter name="group_status"
+                            string="Статусом"
+                            context="{'group_by': 'state'}"/>
+                    <filter name="group_due_date"
+                            string="Терміном повернення"
+                            context="{'group_by': 'due_date'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
     <record id="view_library_loan_list" model="ir.ui.view">
         <field name="name">library.loan.list</field>
         <field name="model">library.loan</field>
         <field name="arch" type="xml">
-            <list string="Loans" decoration-danger="is_overdue">
+            <list string="Видачі" decoration-danger="is_overdue">
                 <field name="copy_id"/>
                 <field name="book_author"/>
                 <field name="member_id" groups="library_rental.group_library_librarian"/>
@@ -121,7 +286,7 @@
                 <field name="return_date"/>
                 <field name="fine_amount"/>
                 <field name="is_overdue"/>
-                <field name="display_status" string="Status"/>
+                <field name="display_status" string="Статус"/>
             </list>
         </field>
     </record>
@@ -129,19 +294,19 @@
         <field name="name">library.loan.form</field>
         <field name="model">library.loan</field>
         <field name="arch" type="xml">
-            <form string="Loan" class="o_library_rental_loan_form">
+            <form string="Видача" class="o_library_rental_loan_form">
                 <header>
                     <field name="display_status" widget="statusbar"
                            statusbar_visible="active,overdue,returned"/>
                     <button name="%(action_library_return_wizard)d"
                             type="action"
                             string="Оформити повернення"
-                            context="{'default_loan_id': id}"
+                            context="{'default_mode': 'single', 'default_loan_id': id}"
                             invisible="state != 'active'"
                             groups="library_rental.group_library_librarian"/>
                 </header>
                 <sheet>
-                    <widget name="web_ribbon" title="Overdue"
+                    <widget name="web_ribbon" title="Прострочена"
                             bg_color="text-bg-danger" invisible="not is_overdue"/>
                     <field name="is_overdue" invisible="1"/>
                     <group>
@@ -149,8 +314,11 @@
                         <field name="book_author"/>
                         <field name="member_id" groups="library_rental.group_library_librarian"/>
                         <field name="loan_date"/>
+                        <field name="loan_period_days"/>
                         <field name="due_date" readonly="1"/>
                         <field name="return_date"/>
+                        <field name="return_notes"/>
+                        <field name="fine_rate" readonly="1"/>
                         <field name="fine_amount" readonly="1"/>
                     </group>
                 </sheet>
@@ -158,30 +326,63 @@
         </field>
     </record>
     <record id="action_library_loan" model="ir.actions.act_window">
-        <field name="name">Loans</field>
+        <field name="name">Видачі</field>
         <field name="res_model">library.loan</field>
         <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_library_loan_search"/>
     </record>
 
     <record id="action_library_my_loans" model="ir.actions.act_window">
         <field name="name">Мої видачі</field>
         <field name="res_model">library.loan</field>
         <field name="view_mode">list,form</field>
+        <field name="domain">[('member_id.user_id', '=', uid)]</field>
     </record>
 
-    <menuitem id="menu_library_root" name="Library Rental" sequence="50"/>
-    <menuitem id="menu_library_books" name="Books" parent="menu_library_root"
+    <record id="action_library_report_members" model="ir.actions.act_window">
+        <field name="name">Користувачі бібліотеки</field>
+        <field name="res_model">library.member</field>
+        <field name="view_mode">list,form</field>
+    </record>
+    <record id="action_library_report_catalog" model="ir.actions.act_window">
+        <field name="name">Книги в каталозі</field>
+        <field name="res_model">library.book</field>
+        <field name="view_mode">list,kanban,form</field>
+    </record>
+    <record id="action_library_report_issued" model="ir.actions.act_window">
+        <field name="name">Видані книги</field>
+        <field name="res_model">library.loan</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="view_library_loan_search"/>
+    </record>
+
+    <menuitem id="menu_library_root" name="Бібліотечний прокат" sequence="50"/>
+    <menuitem id="menu_library_books" name="Книги" parent="menu_library_root"
               action="action_library_book" sequence="10"
               groups="library_rental.group_library_librarian"/>
-    <menuitem id="menu_library_copies" name="Copies" parent="menu_library_root"
+    <menuitem id="menu_library_copies" name="Примірники" parent="menu_library_root"
               action="action_library_copy" sequence="20"
               groups="library_rental.group_library_librarian"/>
-    <menuitem id="menu_library_members" name="Members" parent="menu_library_root"
+    <menuitem id="menu_library_members" name="Читачі" parent="menu_library_root"
               action="action_library_member" sequence="30"
               groups="library_rental.group_library_librarian"/>
-    <menuitem id="menu_library_loans" name="Loans" parent="menu_library_root"
+    <menuitem id="menu_library_loans" name="Видачі" parent="menu_library_root"
               action="action_library_loan" sequence="40"
               groups="library_rental.group_library_librarian"/>
+    <menuitem id="menu_library_issue_books" name="Масова видача"
+              parent="menu_library_root" action="action_library_issue_wizard"
+              sequence="45" groups="library_rental.group_library_librarian"/>
+    <menuitem id="menu_library_reports" name="Звіти" parent="menu_library_root"
+              sequence="50" groups="library_rental.group_library_librarian"/>
+    <menuitem id="menu_library_report_members" name="Користувачі бібліотеки"
+              parent="menu_library_reports" action="action_library_report_members"
+              sequence="10" groups="library_rental.group_library_librarian"/>
+    <menuitem id="menu_library_report_catalog" name="Книги в каталозі"
+              parent="menu_library_reports" action="action_library_report_catalog"
+              sequence="20" groups="library_rental.group_library_librarian"/>
+    <menuitem id="menu_library_report_issued" name="Видані книги"
+              parent="menu_library_reports" action="action_library_report_issued"
+              sequence="30" groups="library_rental.group_library_librarian"/>
     <menuitem id="menu_library_my_loans" name="Мої видачі" parent="menu_library_root"
               action="action_library_my_loans" sequence="10"
               groups="library_rental.group_library_reader"/>

@@ -1,3 +1,4 @@
+import logging
 from datetime import date, timedelta
 
 from odoo import api, fields, models
@@ -7,17 +8,27 @@ from odoo.tools import _
 
 LOAN_PERIOD_DAYS = 14
 FINE_PER_DAY = 5.0
+_logger = logging.getLogger(__name__)
+
+
+def _default_fine_rate(env):
+    return float(
+        env["ir.config_parameter"].sudo().get_param(
+            "library_rental.fine_per_day",
+            FINE_PER_DAY,
+        )
+    )
 
 
 class LibraryLoan(models.Model):
     _name = "library.loan"
-    _description = "Library Loan"
+    _description = "Видача книги"
 
     def _compute_display_name(self):
         for loan in self:
-            book_name = loan.copy_id.book_id.name or _("Unknown book")
-            loan.display_name = _("Loan #%(loan_id)s - %(book)s") % {
-                "loan_id": loan.id if isinstance(loan.id, int) else _("New record"),
+            book_name = loan.copy_id.book_id.name or _("Книга без назви")
+            loan.display_name = _("Видача №%(loan_id)s — %(book)s") % {
+                "loan_id": loan.id if isinstance(loan.id, int) else _("Новий запис"),
                 "book": book_name,
             }
 
@@ -25,66 +36,104 @@ class LibraryLoan(models.Model):
         "library.copy",
         required=True,
         ondelete="restrict",
-        string="Copy",
+        string="Примірник",
     )
     member_id = fields.Many2one(
         "library.member",
         required=True,
         ondelete="restrict",
-        string="Member",
+        string="Читач",
     )
     book_author = fields.Char(
         related="copy_id.book_id.author",
-        string="Book Author",
+        string="Автор книги",
     )
-    loan_date = fields.Date(string="Loan Date", default=fields.Date.today, required=True)
+    loan_date = fields.Date(string="Дата видачі", default=fields.Date.today, required=True)
+    loan_period_days = fields.Integer(
+        string="Тривалість видачі (днів)",
+        default=LOAN_PERIOD_DAYS,
+        required=True,
+    )
     due_date = fields.Date(
-        string="Due Date",
+        string="Термін повернення",
         compute="_compute_due_date",
         store=True,
     )
     fine_amount = fields.Float(
-        string="Fine Amount (UAH)",
+        string="Сума штрафу (грн)",
         compute="_compute_fine_amount",
         store=True,
+        digits=(16, 2),
+    )
+    fine_rate = fields.Float(
+        string="Ставка штрафу за день (грн)",
+        default=lambda self: _default_fine_rate(self.env),
+        required=True,
+        digits=(16, 2),
     )
     is_overdue = fields.Boolean(
-        string="Is Overdue",
+        string="Прострочено",
         compute="_compute_is_overdue",
         store=False,
+        search="_search_is_overdue",
     )
     display_status = fields.Selection(
         [
-            ("active", "Active"),
-            ("overdue", "Overdue"),
-            ("returned", "Returned"),
+            ("active", "Активна"),
+            ("overdue", "Прострочена"),
+            ("returned", "Повернена"),
         ],
-        string="Loan Status",
+        string="Статус видачі",
         compute="_compute_display_status",
         store=False,
     )
-    return_date = fields.Date(string="Return Date")
+    return_date = fields.Date(string="Дата фактичного повернення")
+    return_notes = fields.Text(string="Примітки до повернення")
     state = fields.Selection(
         [
-            ("active", "Active"),
-            ("returned", "Returned"),
+            ("active", "Активна"),
+            ("returned", "Повернена"),
         ],
-        string="Status",
+        string="Статус",
         default="active",
         required=True,
         readonly=True,
     )
 
-    @api.depends("loan_date")
+    @api.model
+    def _cron_check_overdue_loans(self):
+        loans = self.search([
+            ("state", "=", "active"),
+            ("due_date", "<", fields.Date.today()),
+        ])
+
+        for loan in loans:
+            try:
+                with self.env.cr.savepoint():
+                    _logger.warning(
+                        "Overdue loan #%s: copy %s, member %s, due %s",
+                        loan.id,
+                        loan.copy_id.display_name,
+                        loan.member_id.display_name,
+                        loan.due_date,
+                    )
+            except Exception as exc:
+                _logger.exception(
+                    "Failed to process overdue loan #%s: %s",
+                    loan.id,
+                    exc,
+                )
+
+    @api.depends("loan_date", "loan_period_days")
     def _compute_due_date(self):
         for loan in self:
             loan.due_date = (
-                loan.loan_date + timedelta(days=LOAN_PERIOD_DAYS)
-                if isinstance(loan.loan_date, date)
+                loan.loan_date + timedelta(days=loan.loan_period_days)
+                if isinstance(loan.loan_date, date) and loan.loan_period_days
                 else False
             )
 
-    @api.depends("return_date", "due_date")
+    @api.depends("return_date", "due_date", "fine_rate")
     def _compute_fine_amount(self):
         for loan in self:
             return_date = loan.return_date
@@ -94,7 +143,7 @@ class LibraryLoan(models.Model):
                 and isinstance(due_date, date)
                 and return_date > due_date
             ):
-                loan.fine_amount = (return_date - due_date).days * FINE_PER_DAY
+                loan.fine_amount = (return_date - due_date).days * loan.fine_rate
             else:
                 loan.fine_amount = 0.0
 
@@ -109,20 +158,56 @@ class LibraryLoan(models.Model):
                     (
                         loan.state == "active"
                         and not loan.return_date
+                        and isinstance(loan.due_date, date)
                         and loan.due_date < today
                     )
                     or (
-                        loan.return_date
+                        isinstance(loan.return_date, date)
+                        and isinstance(loan.due_date, date)
                         and loan.return_date > loan.due_date
                     )
                 )
             )
 
+    @api.model
+    def _search_is_overdue(self, operator, value):
+        if operator not in ("=", "!="):
+            raise NotImplementedError(_("Для ознаки прострочення доступні лише «=» та «!=»."))
+        is_overdue = bool(value)
+        if operator == "!=":
+            is_overdue = not is_overdue
+        today = fields.Date.today()
+        if is_overdue:
+            return [
+                "|",
+                "&",
+                ("state", "=", "active"),
+                ("due_date", "<", today),
+                "&",
+                ("state", "=", "returned"),
+                ("fine_amount", ">", 0),
+            ]
+        return [
+            "|",
+            "&",
+            ("state", "=", "active"),
+            "|",
+            ("due_date", "=", False),
+            ("due_date", ">=", today),
+            "&",
+            ("state", "=", "returned"),
+            ("fine_amount", "<=", 0),
+        ]
+
     @api.depends("state", "return_date", "due_date")
     def _compute_display_status(self):
         today = fields.Date.today()
         for loan in self:
-            if loan.return_date and loan.due_date and loan.return_date > loan.due_date:
+            if (
+                isinstance(loan.return_date, date)
+                and isinstance(loan.due_date, date)
+                and loan.return_date > loan.due_date
+            ):
                 loan.display_status = "overdue"
             elif loan.return_date or loan.state == "returned":
                 loan.display_status = "returned"
@@ -153,8 +238,8 @@ class LibraryLoan(models.Model):
         if duplicate:
             return {
                 "warning": {
-                    "title": _("Attention!"),
-                    "message": _("This copy is already checked out to another member."),
+                    "title": _("Увага!"),
+                    "message": _("Цей примірник уже видано іншому читачеві."),
                 }
             }
         return {}
@@ -166,21 +251,15 @@ class LibraryLoan(models.Model):
             if isinstance(loan.loan_date, date) and loan.loan_date > today:
                 return {
                     "warning": {
-                        "title": _("Invalid date"),
-                        "message": (
-                            _("The loan date cannot be in the future. "
-                              "Choose today or an earlier date.")
-                        ),
+                        "title": _("Некоректна дата"),
+                        "message": _("Дата видачі не може бути в майбутньому."),
                     }
                 }
             if isinstance(loan.return_date, date) and loan.return_date > today:
                 return {
                     "warning": {
-                        "title": _("Invalid date"),
-                        "message": (
-                            _("The return date cannot be in the future. "
-                              "Choose today or an earlier date.")
-                        ),
+                        "title": _("Некоректна дата"),
+                        "message": _("Дата повернення не може бути в майбутньому."),
                     }
                 }
         return {}
@@ -216,12 +295,14 @@ class LibraryLoan(models.Model):
 
     def write(self, vals):
         vals = dict(vals)
+        if vals.get("return_date") and "fine_rate" not in vals:
+            vals["fine_rate"] = _default_fine_rate(self.env)
         if "state" in vals and not ({"loan_date", "return_date"} & vals.keys()):
             for loan in self:
                 expected_state = "returned" if loan.return_date else "active"
                 if vals["state"] != expected_state:
                     raise ValidationError(
-                        _("The loan status is automatic and cannot be changed manually.")
+                        _("Статус видачі встановлюється автоматично.")
                     )
         if not ({"loan_date", "return_date", "state"} & vals.keys()):
             active_copy_ids = [
@@ -265,7 +346,7 @@ class LibraryLoan(models.Model):
             )
             if duplicate:
                 raise ValidationError(
-                    _("A copy cannot have more than one active or overdue loan.")
+                    _("Для одного примірника дозволена лише одна активна видача.")
                 )
 
     @api.constrains("return_date", "state")
@@ -273,13 +354,11 @@ class LibraryLoan(models.Model):
         for loan in self:
             if loan.return_date and loan.state != "returned":
                 raise ValidationError(
-                    _("A loan with a return date must have the Returned status.")
+                    _("Видача із датою повернення має бути позначена як повернена.")
                 )
 
     @api.constrains("loan_date", "due_date")
     def _check_due_date_after_loan_date(self):
-        # With the current positive term this is normally true by construction,
-        # but this guards against a non-positive term if the policy changes.
         for loan in self:
             loan_date = loan.loan_date
             due_date = loan.due_date
@@ -289,8 +368,20 @@ class LibraryLoan(models.Model):
                 and due_date <= loan_date
             ):
                 raise ValidationError(
-                    _("The due date must be later than the loan date.")
+                    _("Термін повернення має бути пізніше за дату видачі.")
                 )
+
+    @api.constrains("loan_period_days")
+    def _check_loan_period_days(self):
+        for loan in self:
+            if loan.loan_period_days <= 0:
+                raise ValidationError(_("Тривалість видачі має бути більшою за нуль."))
+
+    @api.constrains("fine_rate")
+    def _check_fine_rate(self):
+        for loan in self:
+            if loan.fine_rate < 0:
+                raise ValidationError(_("Ставка штрафу не може бути від'ємною."))
 
     @api.constrains("loan_date", "return_date")
     def _check_return_date_not_before_loan_date(self):
@@ -303,7 +394,7 @@ class LibraryLoan(models.Model):
                 and return_date < loan_date
             ):
                 raise ValidationError(
-                    _("The return date cannot be earlier than the loan date.")
+                    _("Дата повернення не може бути раніше дати видачі.")
                 )
 
     @api.constrains("loan_date")
@@ -312,8 +403,7 @@ class LibraryLoan(models.Model):
             today = fields.Date.context_today(loan)
             if isinstance(loan.loan_date, date) and loan.loan_date > today:
                 raise ValidationError(
-                    _("The loan date cannot be in the future. "
-                      "Choose today or an earlier date.")
+                    _("Дата видачі не може бути в майбутньому.")
                 )
 
     @api.constrains("return_date")
@@ -322,8 +412,7 @@ class LibraryLoan(models.Model):
             today = fields.Date.context_today(loan)
             if isinstance(loan.return_date, date) and loan.return_date > today:
                 raise ValidationError(
-                    _("The return date cannot be in the future. "
-                      "Choose today or an earlier date.")
+                    _("Дата повернення не може бути в майбутньому.")
                 )
 
     @api.constrains("state", "return_date")
@@ -332,5 +421,5 @@ class LibraryLoan(models.Model):
             expected_state = "returned" if loan.return_date else "active"
             if loan.state != expected_state:
                 raise ValidationError(
-                    _("The status must match the loan dates and return date.")
+                    _("Статус має відповідати датам видачі та повернення.")
                 )

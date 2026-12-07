@@ -18,11 +18,29 @@
         <field name="isbn">9780441172719</field>
         <field name="publish_year">1965</field>
     </record>
-    <record id="book_the_hobbit" model="library.book">
+    <record id="book_hobbit" model="library.book">
         <field name="name">The Hobbit</field>
         <field name="author">J. R. R. Tolkien</field>
         <field name="isbn">9780547928227</field>
         <field name="publish_year">1937</field>
+    </record>
+    <record id="book_design_patterns" model="library.book">
+        <field name="name">Design Patterns</field>
+        <field name="author">Erich Gamma</field>
+        <field name="isbn">9780201633610</field>
+        <field name="publish_year">1994</field>
+    </record>
+    <record id="book_sapiens" model="library.book">
+        <field name="name">Sapiens</field>
+        <field name="author">Yuval Noah Harari</field>
+        <field name="isbn">9780062316097</field>
+        <field name="publish_year">2011</field>
+    </record>
+    <record id="book_1984" model="library.book">
+        <field name="name">1984</field>
+        <field name="author">George Orwell</field>
+        <field name="isbn">9780451524935</field>
+        <field name="publish_year">1949</field>
     </record>
 
     <record id="copy_clean_code_001" model="library.copy">
@@ -40,14 +58,24 @@
         <field name="inventory_number">PP-001</field>
         <field name="condition">good</field>
     </record>
+    <record id="copy_pragmatic_002" model="library.copy">
+        <field name="book_id" ref="book_pragmatic_programmer"/>
+        <field name="inventory_number">PP-002</field>
+        <field name="condition">damaged</field>
+    </record>
     <record id="copy_dune_001" model="library.copy">
         <field name="book_id" ref="book_dune"/>
         <field name="inventory_number">DU-001</field>
         <field name="condition">damaged</field>
     </record>
     <record id="copy_hobbit_001" model="library.copy">
-        <field name="book_id" ref="book_the_hobbit"/>
+        <field name="book_id" ref="book_hobbit"/>
         <field name="inventory_number">HB-001</field>
+        <field name="condition">good</field>
+    </record>
+    <record id="copy_1984_001" model="library.copy">
+        <field name="book_id" ref="book_1984"/>
+        <field name="inventory_number">OR-001</field>
         <field name="condition">good</field>
     </record>
 
@@ -63,6 +91,10 @@
         <field name="name">Maria Bondar</field>
         <field name="membership_number">M-1003</field>
     </record>
+    <record id="member_ivan" model="library.member">
+        <field name="name">Ivan Melnyk</field>
+        <field name="membership_number">M-1004</field>
+    </record>
 
     <record id="loan_clean_code_overdue" model="library.loan">
         <field name="copy_id" ref="copy_clean_code_001"/>
@@ -74,15 +106,33 @@
         <field name="copy_id" ref="copy_pragmatic_001"/>
         <field name="member_id" ref="member_andrii"/>
         <field name="loan_date" eval="DateTime.today() - relativedelta(days=3)"/>
-        <field name="due_date" eval="DateTime.today() + relativedelta(days=11)"/>
         <field name="state">active</field>
     </record>
     <record id="loan_dune_returned" model="library.loan">
         <field name="copy_id" ref="copy_dune_001"/>
-        <field name="member_id" ref="member_maria"/>
+        <field name="member_id" ref="member_olena"/>
         <field name="loan_date" eval="DateTime.today() - relativedelta(days=20)"/>
-        <field name="due_date" eval="DateTime.today() - relativedelta(days=6)"/>
         <field name="return_date" eval="DateTime.today() - relativedelta(days=7)"/>
+        <field name="state">returned</field>
+    </record>
+    <record id="loan_hobbit_active" model="library.loan">
+        <field name="copy_id" ref="copy_hobbit_001"/>
+        <field name="member_id" ref="member_olena"/>
+        <field name="loan_date" eval="DateTime.today() - relativedelta(days=7)"/>
+        <field name="state">active</field>
+    </record>
+    <record id="loan_1984_returned" model="library.loan">
+        <field name="copy_id" ref="copy_1984_001"/>
+        <field name="member_id" ref="member_maria"/>
+        <field name="loan_date" eval="DateTime.today() - relativedelta(days=35)"/>
+        <field name="return_date" eval="DateTime.today() - relativedelta(days=18)"/>
+        <field name="state">returned</field>
+    </record>
+    <record id="loan_pragmatic_returned" model="library.loan">
+        <field name="copy_id" ref="copy_pragmatic_002"/>
+        <field name="member_id" ref="member_ivan"/>
+        <field name="loan_date" eval="DateTime.today() - relativedelta(days=40)"/>
+        <field name="return_date" eval="DateTime.today() - relativedelta(days=25)"/>
         <field name="state">returned</field>
     </record>
 </odoo>
